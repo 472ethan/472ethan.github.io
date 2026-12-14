@@ -9,7 +9,7 @@ siteconf ()
 	set -- "$@" -ifP web -MRdKw::WwW::GenGenLib::Template::Provider
 	set -- "$@" -DA@ -Sa=public/html -SB=public -Sb=site -Db@ -Sc=temp
 	set -- "$@" -Svar.perl=bin.perl -Dbin.perl@
-	set -- "$@" -Owww.site_url=https://472ethan.github.io -Owww.base_url=/
+	set -- "$@" -Owww.site_url@=https://472ethan.github.io -Owww.base_url@=/
 	command siteconf "$@"
 }
 
