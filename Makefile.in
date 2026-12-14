@@ -2,6 +2,6 @@ styles.css:
 	cd -- ${A:Q} && \
 	cp -- ${a:Q}/${<:Q} ${B:Q}/${b:Q}/${@:Q}
 
-my-work.html: ${A}/render
+index.html my-work.html: ${A}/render
 	cd -- ${A:Q} && \
 	${^X:Q} render -B ${B:Q} -- ${a:Q}/${<:Q} ${B:Q}/${b:Q}/${@:Q}
