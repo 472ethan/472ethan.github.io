@@ -1,8 +1,6 @@
 #!/usr/bin/env perl
 #
 # HAVE: render
-# JUST-NEED: ${B}/MY/opt/www/site_url
-# JUST-NEED: ${B}/MY/opt/www/base_url
 # JUST-NEED: ${B}/MY/var/A
 # JUST-NEED: ${B}/MY/var/b
 #
@@ -39,7 +37,8 @@ use RdKw::WwW::GenGenLib::Template::Provider;
 # Definitions and options this renderer loads, exposed
 # under D and O.  Add names that your templates use here!
 my @vars = qw( A a B b c );
-my @opts = (my ($site_url, $base_url) = qw( www/site_url www/base_url ));
+my @opts = ();
+my ($site_url, $base_url) = qw( www/site_url www/base_url );
 
 my $cs = RdKw::I18N::CodeSets->locale;
 # Command-line arguments are decoded via the
