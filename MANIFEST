@@ -3,6 +3,7 @@ MAKE site
 	NEED site_files
 
 MAKE site_pages
+	NEED styles.css
 	NEED index.html my-work.html GPT.html
 
 MAKE site_files
