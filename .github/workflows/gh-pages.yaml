@@ -59,7 +59,9 @@ jobs:
 
       - name: Build site
         run: |
-          make site
+          ./configure -DB=public
+          siteconf -gA -B public -Smkpath=1 -Scmd.mkdir_p='@mkdir -p --'
+          make -C public site
           test -s public/site/index.html
           test -s public/site/styles.css
 
