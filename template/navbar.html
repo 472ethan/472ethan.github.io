@@ -4,7 +4,14 @@
 <!-- this seems cool https://getbootstrap.com/docs/5.3/components/navbar/#nav -->
 <nav class="navbar">
     <ul class="navbar-nav">
-        <li class="crumb"><a href="[% locate('index.html') %]">About Me</a></li>
-        <li class="crumb"><a href="[% locate('my-work.html') %]">My Work</a></li>
+[%
+   FOREACH crumb
+   IN [
+      { path = 'index.html',  title = 'About me' },
+      { path = 'my-work.html', title = 'My work' },
+   ]
+-%]
+        <li class="crumb[% ' active' IF path == crumb.path %]"><a href="[% locate(crumb.path) %]">About Me</a></li>
+[% END -%]
     </ul>
 </nav>
