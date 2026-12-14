@@ -1,3 +1,16 @@
 MAKE site
-	NEED styles.css
+	NEED site_pages
+	NEED site_files
+
+MAKE site_pages
 	NEED index.html my-work.html GPT.html
+
+MAKE site_files
+	NEED dinkyethan.gif
+	NEED dinkyicon.png
+	NEED favicon.ico
+	NEED ms365_ed_on_LYNX.png
+	NEED Tamsyn8x15b.woff2
+	NEED Tamsyn8x15r.woff2
+	NEED Web437_IBM_VGA_8x14.woff
+	NEED Web437_IBM_VGA_9x8.woff

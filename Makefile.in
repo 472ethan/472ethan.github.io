@@ -2,3 +2,13 @@ styles.css \
 index.html my-work.html GPT.html: ${A}/render
 	cd -- ${A:Q} && \
 	${^X:Q} render -B ${B:Q} -- ${a:Q}/${<:Q} ${B:Q}/${b:Q}/${@:Q}
+
+dinkyethan.gif \
+dinkyicon.png \
+favicon.ico \
+ms365_ed_on_LYNX.png \
+Tamsyn8x15b.woff2 \
+Tamsyn8x15r.woff2 \
+Web437_IBM_VGA_8x14.woff \
+Web437_IBM_VGA_9x8.woff:
+	cd -- ${A:Q} && cp -- ${a:Q}/${<:Q} ${B:Q}/${b:Q}/${@:Q}
