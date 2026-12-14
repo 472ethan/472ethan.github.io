@@ -2,3 +2,5 @@ MY/
 *.new
 *.ok
 site/
+
+.redo

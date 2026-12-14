@@ -1,0 +1,21 @@
+#!/bin/sh
+#
+# bootstrap for local build
+
+shutup=
+while getopts q o
+do
+	case $o in
+	q)
+		shutup=-q
+		;;
+	*)
+		exit 1
+		;;
+	esac
+done
+
+# public/ should exist if we are in a git checkout...
+./configure $shutup -DB=public
+siteconf -g $shutup -B public
+mkdir -p .redo/
