@@ -17,5 +17,5 @@ done
 
 # public/ should exist if we are in a git checkout...
 ./configure $shutup -DB=public
-siteconf -g $shutup -B public
+siteconf -g $shutup -B public -Sclean=clean
 mkdir -p .redo/
