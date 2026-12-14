@@ -1,0 +1,356 @@
+#!/usr/bin/env perl
+#
+# HAVE: render
+# JUST-NEED: ${B}/MY/option.mk
+# JUST-NEED: ${B}/MY/var/A
+# JUST-NEED: ${B}/MY/var/b
+#
+# render - Template Toolkit web page renderer
+#
+# To invoke this, add to your Makefile.in:
+#
+#    page.html: render
+#       cd -- ${A:Q} && ${^X:Q} render -B ${B:Q} -- \
+#          ${a:Q}/${.IMPSRC:Q} ${B:Q}/${b:Q}/${.TARGET:Q}
+#
+# (Multiple files are okay!)
+#
+# More information about Template Toolkit here:
+# https://template-toolkit.org/
+#
+use utf8;
+use 5.008;
+use strict;
+use warnings;
+
+use Encode ();
+use File::Spec ();
+use RdKw::I18N::CodeSets ();
+use RdKw::L10N::TextDomain ':module' => 'RdKw::WwW::SiteConf::L10N';
+
+use Getopt::Long qw( GetOptions );
+use RdKw::WwW::GenGenLib 0.01_00 qw( read_deps load_vars load_opts lock_mdir
+	norm_deps subs_deps uproot check_have escape_deps fancify_vars );
+use RdKw::WwW::GenLib 0.03_00 qw( parse_base locate file2uri uri2file );
+use Template;
+use RdKw::WwW::GenGenLib::Template::Provider;
+
+# Definitions and options this renderer loads, exposed
+# under D and O.  Add names that your templates use here!
+my @vars = qw( A a B b c );
+my @opts = (my ($site_url, $base_url) = qw( www/site_url www/base_url ));
+
+my $cs = RdKw::I18N::CodeSets->locale;
+# Command-line arguments are decoded via the
+# argv codeset, though this may be altered by
+# the SITECONF_CODESETS and -C flags, so we
+# must parse them now (into the process's own,
+# which everyone else gets from ->locale).
+$cs->parse_from_env('SITECONF_CODESETS', prog => $0);
+my $offset = $cs->parse_from_argv(\@ARGV, prog => $0);
+
+$cs->initstd(stderr => Encode::FB_PERLQQ());
+my $prog = $cs->un_argv($0, { check => Encode::FB_PERLQQ(), prog => $0 });
+@ARGV = $cs->un_argv(@ARGV, { start => 1 + $offset, prog => $prog });
+
+sub status { $! = 0; $? = shift; @_; }
+
+Getopt::Long::Configure(qw( bundling no_ignore_case ));
+my $B = '.';
+my %varg;
+GetOptions(
+	'B=s' => \$B,
+	# -v name=value sets a template variable.
+	# Name segments are joined by `.' on the
+	# command line, with `.' transliterated to
+	# `/' for the hash key: -v slug.cat='waa'
+	# gives 'slug/cat' => 'waa', for instance.
+	'v=s%' => sub { (my $k = $_[1]) =~ tr|.|/|; $varg{$k} = $_[2]; },
+	# Reject misplaced -C arguments
+	'C:s' => sub { die status 0, $cs->tagmsg($prog => __("too late to -C now.")); },
+)
+# The usage may be altered, so we only translate the "usage:" part.
+	or die status 0, $cs->diag(__("usage: %s"), $cs->diag("%#q %s\n",
+		$prog => '[-B dir] [-v name=value ...] apath [bpath]'));
+@ARGV == 1 || @ARGV == 2
+# HEY!  The usage is `./render apath [bpath]', which is one or two arguments.
+	or die status 0, $cs->tagmsg($prog => __("need one or two arguments"));
+my ($apath, $bpath) = @ARGV;
+
+# Among built-in variables, `file' and `path'
+# may be set externally by the command-line;
+# all other names are off-limits.
+foreach my $k (sort keys %varg) {
+	next if $k eq 'path' || $k eq 'file';
+	my ($top) = split m!/!, $k;
+	$top =~ /\A(?:path|file|setpath|setfile|locate|escape|expand|D|O)\z/
+		and die status 0, $cs->tagmsg($prog => $cs->diag(__(
+		# HEY!  %s is the option, as -v name, and %q a built-in variable.
+		"%s: cannot set built-in variable %q"),
+		do { (my $n = $k) =~ tr|/|.|; "-v $n"; }, $top));
+}
+my %vpath = map { exists $varg{$_} ? ($_ => delete $varg{$_}) : () }
+	qw( path file );
+
+# Process dependency headers from $apath.
+my %I = read_deps($apath, prog => $prog);
+for (qw( GIVE PAVE )) {
+	defined $I{$_} or next;
+	eval {
+		$I{$_} = subs_deps({}, $I{$_}, {
+			prog => undef,
+			on_missing => 'croak',
+		});
+		1;
+	}
+		or die $cs->tagmsg($prog => $cs->tagmsg($apath => "$_: $@"));
+}
+
+# Lock ${B}/MY state directories to prevent a double-read.
+# (This is a read-only operation, so LOCK_SH is sufficient.)
+my %locks = map {
+	$_ => lock_mdir(
+		File::Spec->catdir($B, 'MY', $_),
+		prog => $prog, shared => 1,
+	),
+} qw( var opt );
+
+# We treat JUST-NEED or JUST-WANT dependencies prefixed with
+# `${B}/MY/var/' or `${B}/MY/opt/' as a request to augment
+# the existing %D/%O by an explicit (possibly aliased) name.
+# WANT dependencies correspond to optional variables; they
+# are noted below as boolean flags in %maybe.
+my %names = do {
+	my %alias = (var => {}, opt => {});
+	load_vars($B, pick => [], alias => $alias{var},
+		prog => $prog, lock => $locks{var});
+	load_opts($B, pick => [], alias => $alias{opt},
+		prog => $prog, lock => $locks{opt});
+	map { $_ => { reverse %{$alias{$_}} } } keys %alias;
+};
+my %picks = (var => \@vars, opt => \@opts);
+my %maybe = (
+	var => { map { $_ => 0 } @vars },
+	opt => { map { $_ => 1 } @opts },
+);
+
+foreach my $verb (qw( JUST-NEED JUST-WANT )) {
+	foreach (@{ $I{$verb} || [] }) {
+		(my $spec = norm_deps($_))
+			=~ m!\A\$\{B\}/MY/(var|opt)/!
+			or next;
+		# ${B}/MY/var/ is a directory, not a variable
+		# of empty name.
+		$+[0] < length($spec) or next;
+		my ($dir, $file) = ($1, substr($spec, $+[0]));
+		my $key = exists $names{$dir}->{$file}
+			? $names{$dir}->{$file} : $file;
+		push @{$picks{$dir}}, $key unless grep
+			{ $_ eq $key } @{$picks{$dir}};
+		if ($verb eq 'JUST-NEED') {
+			$maybe{$dir}->{$key} = 0;
+		} else {
+			exists $maybe{$dir}->{$key} or
+			$maybe{$dir}->{$key} = 1;
+		}
+	}
+}
+
+# Load configuration parameters and build options,
+# so we can expose them to the template.
+my %D = load_vars($B, prog => $prog, lock => $locks{var}, pick => \@vars,
+	optional => [ sort grep { $maybe{var}->{$_} } keys %{$maybe{var}} ]);
+# A missing URL option is undef.  parse_base takes an undef base_url
+# from site_url; with both undef, locate makes only relative paths.
+my %O = load_opts($B, prog => $prog, lock => $locks{opt}, pick => \@opts,
+	optional => [ sort grep { $maybe{opt}->{$_} } keys %{$maybe{opt}} ],
+	nullable => [ $site_url, $base_url ]);
+
+# Read is complete; release the locks.
+undef %locks;
+
+if (defined $O{$site_url} || defined $O{$base_url}) {
+	eval { parse_base(@O{$site_url, $base_url}, prog => $prog) }
+		or die $cs->tagmsg(E => $@);
+}
+
+check_have(\%D, $apath, $I{HAVE}, prog => $prog);
+
+# Compute the implicit file name of this page by reversing the
+# target name under ${a}, ${B}/${b} or ${B}/${c} from $apath.
+my $implicit;
+{
+	my $real = File::Spec->canonpath($apath);
+	foreach my $root ($D{a}, "$D{B}/$D{b}", "$D{B}/$D{c}") {
+		my $rel = uproot(File::Spec->canonpath($root),
+			$real, { native => 1 });
+		if (defined $rel && length $rel) {
+			$implicit = $rel;
+			last;
+		}
+	}
+}
+
+my $file = defined $vpath{file} ? $vpath{file}
+	: defined $I{GIVE} ? $I{GIVE}
+	: $implicit;
+(my $path = defined $vpath{path} ? $vpath{path}
+	: defined $vpath{file} ? file2uri($vpath{file}, prog => $prog)
+	: defined $I{PAVE} ? $I{PAVE}
+	: defined $I{GIVE} ? file2uri($I{GIVE}, prog => $prog)
+	: defined $implicit ? file2uri($implicit, prog => $prog)
+	: die status 0, $cs->tagmsg(E => $cs->diag(__(
+		'cannot infer path for %q'), $apath))
+	) =~ s/\A\/+//;
+
+# Define Template variables (see also Template::Stash
+# if you want access to these from a plugin/filter).
+my %v = (
+	%{ fancify_vars(%varg, { prog => $prog }) },
+	D => fancify_vars(%D, { prog => $prog }),
+	O => fancify_vars(%O, { prog => $prog }),
+	path => sub {# ([FILE])
+		my $me = 'path';
+		@_ <= 1 or die Template::Exception->new(
+			usage => '[% path([FILE]) %]');
+		@_ or return $path;
+		my ($file) = @_;
+		my $out;
+		eval {
+			$out = file2uri($file, prog => undef);
+			1;
+		}
+			or die Template::Exception->new($me => $@);
+		$out;
+	},
+	file => sub {# ([PATH])
+		my $me = 'file';
+		@_ <= 1 or die Template::Exception->new(
+			usage => '[% file([PATH]) %]');
+		@_ or return $file;
+		my ($uri) = @_;
+		my $out;
+		eval {
+			$out = uri2file($uri, prog => undef);
+			1;
+		}
+			or die Template::Exception->new($me => $@);
+		$out;
+	},
+	setpath => sub {# (PATH)
+		my $me = 'setpath';
+		@_ == 1 or die Template::Exception->new(
+			usage => '[% setpath(PATH) %]');
+		$path = $_[0];
+		!!0;
+	},
+	setfile => sub {# (FILE)
+		my $me = 'setfile';
+		@_ == 1 or die Template::Exception->new(
+			usage => '[% setfile(FILE) %]');
+		$file = $_[0];
+		!!0;
+	},
+	locate => sub {# (SPEC...)
+		my $me = 'locate';
+		my $out;
+		eval {
+			$out = locate(@O{$site_url, $base_url}, $path, @_);
+			1;
+		}
+			or die Template::Exception->new($me => $@);
+		$out;
+	},
+	escape => sub {# (FILE[, unicode => 1, unicode_space => 1])
+		my $me = 'escape';
+		@_ == 1 || @_ == 2
+			or die Template::Exception->new(
+			usage => '[% escape(FILE[, options...]) %]');
+		my ($name, $kwds) = @_;
+		my %kwds = $kwds ? %$kwds : ();
+		my $out;
+		eval {
+			$out = escape_deps($name, \%kwds);
+			1;
+		}
+			or die Template::Exception->new($me => $@);
+		$out;
+	},
+	expand => sub {# (SPEC[, strict => 0, on_missing => 'vanish'])
+		my $me = 'expand';
+		@_ == 1 || @_ == 2
+			or die Template::Exception->new(
+			usage => '[% expand(SPEC[, options...]) %]');
+		my ($spec, $kwds) = @_;
+		my %kwds = $kwds ? %$kwds : ();
+		my $out;
+		eval {
+			$out = File::Spec->canonpath(subs_deps(\%D, $spec, \%kwds));
+			1;
+		}
+			or die Template::Exception->new($me => $@);
+		$out;
+	},
+);
+
+#
+# Specify UTF-8 on both ends of Template Toolkit's I/O:
+#
+#   * ENCODING for $apath (input), as well as any fetched
+#     files via INCLUDE / INSERT / PROCESS / WRAPPER.
+#   * binmode for $bpath (output), or the standard output.
+#
+# By nature of UTF-8, files should be able to round-trip
+# as opaque octets... but it's nice to have text decoded
+# when you need to do cool stuff with it. ;D
+#
+# This provider encodes file paths to the system locale,
+# and additionally grants access to declared dependencies
+# that are declared in the same headers siteconf reads.
+# Namely, the NEEDs and WANTs are followed recursively
+# starting at the SOURCE and added to a whitelist that
+# bypasses the regular RELATIVE / ABSOLUTE restrictions.
+# This whitelist can be disabled with ALLOW_DEPS => 0.
+# All file access must be declared with such a dependency
+# header, unless you opt out with CHECK_DEPS => 0, and the
+# SOURCE must HAVE itself, unless CHECK_HAVE => 0.
+#
+# By default, any symbolic prefix is permitted, although
+# only the standard `${a} ${B}/${b} ${B}/${c}' are tried
+# for constructing a plausible symbolic name.  To define
+# an explicit whitelist of symbolic prefixes, specify
+# ALLOW_PREFIXES.  To have additional prefixes considered
+# for symbolic names, specify PREFIXES.  In both cases
+# the list is comprehensive, so it is possible to remove
+# a standard prefix by omitting it from the list.
+#
+# Options are documented in the perldoc of
+# RdKw::WwW::GenGenLib::Template::Provider.
+#
+my $provider = RdKw::WwW::GenGenLib::Template::Provider->new({
+	SOURCE => $apath,
+	DEFINITION => \%D,
+	ENCODING => 'UTF-8',
+	INCLUDE_PATH => [ '.', $D{a} ],
+})
+	or die status 0, "[TT] ", RdKw::WwW::GenGenLib::Template::Provider->error(), "\n";
+my $tt = Template->new({
+	LOAD_TEMPLATES => [ $provider ],
+})
+	or die status 0, "[TT] ", $Template::ERROR, "\n";
+
+my @out;
+if (defined $bpath) {
+	@out = ($cs->to_fs($bpath, { prog => 'E' }),
+		{ binmode => ':encoding(UTF-8)' });
+} else {
+	binmode STDOUT;
+	binmode STDOUT, ':encoding(UTF-8)';
+	@out = (\*STDOUT);
+}
+$tt->process($apath, \%v, @out)
+	or die status 0, "[TT] ", $tt->error(), "\n";
+defined $bpath or close STDOUT
+	or die status 0, $cs->tagmsg($prog => $cs->diag(__("cannot write to stdout: %m")));
+
+exit 0;  # goodbye!
