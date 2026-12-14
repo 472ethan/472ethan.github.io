@@ -11,7 +11,7 @@
       { path = 'my-work.html', title = 'My work' },
    ]
 -%]
-        <li class="crumb[% ' active' IF path == crumb.path %]"><a href="[% locate(crumb.path) %]">[% crumb.title | html %]</a></li>
+        <li class="crumb[% ' active aria-current="page"' IF path == crumb.path %]"><a href="[% locate(crumb.path) %]">[% crumb.title | html %]</a></li>
 [% END -%]
     </ul>
 </nav>
