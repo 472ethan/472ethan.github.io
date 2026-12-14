@@ -1,6 +1,7 @@
 [%########### vim: set ft=tt2html ai et sts=4 sw=4:###-%]
 [%# I HAVE: ${a}/GPT.html                            :-%]
 [%# I NEED: ${A}/template/head.html                  :-%]
+[%# I NEED: ${A}/template/navbar.html                :-%]
 [%####################################################-%]
 <!DOCTYPE html>
 <html lang="en">
@@ -11,12 +12,10 @@
 -%]
     <body>
 
-    <nav class="navbar">
-        <ul class="navbar-nav">
-            <li class="crumb"><a href="[% locate('index.html') %]">About Me</a></li>
-            <li class="crumb"><a href="[% locate('my-work.html') %]">My Work</a></li>
-        </ul>
-    </nav>
+[%
+   INCLUDE "template/navbar.html"
+   | indent(4)
+-%]
 
     <main class="wide">
     <h1>Ethan vs. ChatGPT</h1>
