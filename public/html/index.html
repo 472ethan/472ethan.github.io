@@ -1,5 +1,5 @@
 [%########## vim: set ft=tt2html ai et sts=4 sw=4:###-%]
-[%# I HAVE: ${a}/my-work.html                       :-%]
+[%# I HAVE: ${a}/index.html                         :-%]
 [%# I NEED: ${A}/template/head.html                 :-%]
 [%###################################################-%]
 <!DOCTYPE html>
@@ -14,8 +14,8 @@
     <!-- this seems cool https://getbootstrap.com/docs/5.3/components/navbar/#nav -->
     <nav class="navbar">
         <ul class="navbar-nav">
-            <li class="crumb active"><a href="index.html">About Me</a></li>
-            <li class="crumb"><a href="my-work.html">My Work</a></li>
+            <li class="crumb active"><a href="[% locate('index.html') %]">About Me</a></li>
+            <li class="crumb"><a href="[% locate('my-work.html') %]">My Work</a></li>
         </ul>
     </nav>
 
@@ -28,7 +28,7 @@
 
 
             <figure>
-                <img class="dinky" width="180" height="240" src="dinkyethan.gif" alt="dinkysite.gif">
+                <img class="dinky" width="180" height="240" src="[% locate('dinkyethan.gif') %]" alt="dinkysite.gif">
 
                 <figcaption>
                     [<a href="https://mudeth.bandcamp.com/track/journey-from-a-jar-to-the-sky">song</a>]
