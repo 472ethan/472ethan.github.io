@@ -4,3 +4,5 @@ MY/
 site/
 
 .redo
+
+*.sw[a-p]
